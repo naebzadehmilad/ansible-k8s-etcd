@@ -1,0 +1,62 @@
+- hosts: k8s
+  remote_user: root
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - vars/vars.yml
+  tasks:
+  - name: check inventory and Ubuntu Noble
+    assert:
+      that:
+        - ansible_facts['user_id'] == 'root'
+        - ansible_facts['distribution'] == 'Ubuntu'
+        - ansible_facts['distribution_release'] == 'noble'
+        - ansible_facts['architecture'] == 'x86_64'
+        - groups['k8s-master'] | length > 0
+        - groups['k8s-master'] | difference(ansible_play_hosts_all) | length == 0
+        - groups['k8s-master'] | map('extract', hostvars, ['ansible_facts','hostname']) | select('equalto', FRIST_NODENAME) | list | length == 1
+        - FLOATIP not in ETCD_NODES
+        - FLOATIP not in (ansible_play_hosts_all | map('extract', hostvars, ['ansible_facts','default_ipv4','address']) | list)
+  - name: check interface and floating IP
+    command:
+      argv:
+        - /usr/bin/python3
+        - -c
+        - |
+          import sys,ipaddress
+          n=ipaddress.ip_interface(sys.argv[1]).network
+          vip=ipaddress.ip_address(sys.argv[2])
+          if vip not in n or vip in (n.network_address,n.broadcast_address):
+              sys.exit("Check FLOATIP and INTERFACE")
+        - "{{ ansible_facts[INTERFACE]['ipv4']['address'] }}/{{ ansible_facts[INTERFACE]['ipv4']['netmask'] }}"
+        - "{{ FLOATIP }}"
+    changed_when: false
+    when: inventory_hostname in groups['k8s-master']
+  - name: check for existing cluster
+    stat:
+      path: "{{ item }}"
+    loop:
+      - /etc/kubernetes/kubelet.conf
+      - /etc/kubernetes/admin.conf
+    register: existing_cluster
+  - name: only prepare new nodes
+    assert:
+      that: existing_cluster.results | selectattr('stat.exists') | list | length == 0
+      fail_msg: This is a new installation playbook, not a cluster upgrade.
+
+- name: install kubelet,kubectl,kubeadm
+  import_playbook: tasks/addrepo-k8s.yml
+- name: sysctl
+  import_playbook: tasks/sysctl.yml
+- name: install containerd and tools
+  import_playbook: tasks/install-tools.yml
+- name: pullconfig k8s
+  import_playbook: tasks/pull-config-k8s.yml
+- name: haproxy.yml
+  import_playbook: tasks/haproxy.yml
+- name: master.yml
+  import_playbook: tasks/master.yml
+- name: check setup before manual init
+  import_playbook: health-check.yml
+  vars:
+    health_stage: setup

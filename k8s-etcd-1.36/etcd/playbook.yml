@@ -1,0 +1,23 @@
+- hosts: etcd
+  remote_user: root
+  vars:
+    ansible_ssh_common_args: '-o StrictHostKeyChecking=no'
+- name: configure /etc/hosts
+  import_playbook: tasks/hosts.yml
+- name: install-etcd
+  import_playbook: tasks/install.yml
+- name: etcd-keys
+  import_playbook: tasks/etcdkeys.yml
+- name: etcd-keys-copy
+  import_playbook: tasks/copykeys.yml
+- name: copy-ca
+  import_playbook: tasks/copy-ca.yml
+- name: etcd-config
+  import_playbook: tasks/etcdconfig.yml
+- name: etcd-service
+  import_playbook: tasks/etcdservice.yml
+- name: etcdctl-health.yml
+  import_playbook: tasks/etcdctl-health.yml
+- name: verify-k8s-certs.yml
+  import_playbook: tasks/verify-k8s-certs.yml
+

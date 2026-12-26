@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ -e /etc/kubernetes/admin.conf ]]; then echo 'Already initialized'; exit 1; fi
+kubeadm init --config=/opt/master.yml --upload-certs
+EXPECTED_MASTERS={{ FRIST_NODENAME | quote }} /usr/bin/python3 /opt/k8s-health.py

@@ -1,0 +1,31 @@
+global_defs {
+ script_user root
+ enable_script_security
+ notification_email {
+   naebzadeh.milad@gmail.com
+ }
+ notification_email_from naebzadeh.milad@gmail.com
+ smtp_server 127.0.0.1
+ smtp_connect_timeout 15
+}
+vrrp_script chk_haproxy {
+ script "/usr/bin/killall -0 haproxy"
+ interval 2
+ fall 2
+ rise 2
+ weight 0
+}
+vrrp_instance VI_1 {
+ interface {{ INTERFACE }}
+ state {{ 'MASTER' if ansible_facts['hostname'] == FRIST_NODENAME else 'BACKUP' }}
+ priority {{ 150 if ansible_facts['hostname'] == FRIST_NODENAME else 140 - groups['k8s-master'].index(inventory_hostname) }}
+ virtual_router_id {{ VRID }}
+ advert_int 1
+ smtp_alert
+ virtual_ipaddress {
+   {{ FLOATIP }}/{{ ansible_facts[INTERFACE]['ipv4']['prefix'] }} dev {{ INTERFACE }}
+ }
+ track_script {
+   chk_haproxy
+ }
+}

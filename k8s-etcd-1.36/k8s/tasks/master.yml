@@ -1,0 +1,50 @@
+- hosts: k8s-master
+  remote_user: root
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - ../vars/vars.yml
+  tasks:
+  - name: create ca directory
+    file: path=/etc/kubernetes/ca state=directory mode=0700
+  - name: copy external etcd client certs
+    copy:
+      src: "/etc/etcd/{{ item }}"
+      dest: "/etc/kubernetes/ca/{{ item }}"
+      remote_src: true
+      mode: '0600'
+    loop:
+      - ca.pem
+      - kubernetes.pem
+      - kubernetes-key.pem
+  - name: check external etcd health
+    command: >-
+      curl --fail --silent --show-error --max-time 8 --noproxy '*'
+      --cacert /etc/kubernetes/ca/ca.pem
+      --cert /etc/kubernetes/ca/kubernetes.pem
+      --key /etc/kubernetes/ca/kubernetes-key.pem
+      https://{{ item }}:2379/health
+    loop: "{{ ETCD_NODES }}"
+    register: health
+    changed_when: false
+    failed_when: health.rc != 0 or not ((health.stdout | from_json).health | bool)
+  - name: Kubernetes version
+    command: kubeadm version -o short
+    register: kubeadm_version
+    changed_when: false
+  - name: init-master
+    template:
+      src: ../template/master.j2
+      dest: /opt/master.yml
+      mode: '0600'
+      validate: /usr/bin/kubeadm config validate --config=%s
+    when: ansible_facts['hostname'] == FRIST_NODENAME
+  - name: add run.sh
+    template: src=../template/run.j2 dest=/opt/run.sh mode=0700
+    when: ansible_facts['hostname'] == FRIST_NODENAME
+  - name: copy post-init health check
+    copy:
+      src: ../files/k8s-health.py
+      dest: /opt/k8s-health.py
+      mode: '0700'
+    when: ansible_facts['hostname'] == FRIST_NODENAME

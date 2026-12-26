@@ -1,0 +1,33 @@
+[k8s-master]
+live-alp-k8sm-1 ansible_host=192.168.20.7
+live-alp-k8sm-2 ansible_host=192.168.20.8
+live-alp-k8sm-3 ansible_host=192.168.20.9
+
+[k8s-worker]
+live-alp-k8sw1 ansible_host=192.168.20.21 ansible_user=root
+live-alp-k8sw2 ansible_host=192.168.20.22 ansible_user=root
+live-alp-k8sw3 ansible_host=192.168.20.23 ansible_user=root
+live-alp-k8sw4 ansible_host=192.168.20.24 ansible_user=root
+live-alp-k8sw5 ansible_host=192.168.20.25 ansible_user=root
+live-alp-k8sw6 ansible_host=192.168.20.26 ansible_user=root
+live-alp-k8sw7 ansible_host=192.168.20.27 ansible_user=root
+live-alp-k8sw8 ansible_host=192.168.20.28 ansible_user=root
+live-alp-k8sw9 ansible_host=192.168.20.29 ansible_user=root
+live-alp-k8sw10 ansible_host=192.168.20.30 ansible_user=root
+live-alp-k8sw11 ansible_host=192.168.20.31 ansible_user=root
+live-alp-k8sw12 ansible_host=192.168.20.32 ansible_user=root
+live-alp-k8sw13 ansible_host=192.168.20.33 ansible_user=root
+live-alp-k8sw14 ansible_host=192.168.20.34 ansible_user=root
+live-alp-k8sw15 ansible_host=192.168.20.35 ansible_user=root
+live-alp-k8sw16 ansible_host=192.168.20.36 ansible_user=root
+live-alp-k8sw17 ansible_host=192.168.20.37 ansible_user=root
+live-alp-k8sw18 ansible_host=192.168.20.38 ansible_user=root
+live-alp-k8sw19 ansible_host=192.168.20.39 ansible_user=root
+live-alp-k8sw20 ansible_host=192.168.20.40 ansible_user=root
+
+[k8s:children]
+k8s-master
+k8s-worker
+
+[k8s:vars]
+ansible_user=root

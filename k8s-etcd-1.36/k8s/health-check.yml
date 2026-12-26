@@ -1,0 +1,122 @@
+- hosts: k8s
+  remote_user: root
+  gather_facts: true
+  vars_files:
+    - vars/vars.yml
+  vars:
+    stage: "{{ health_stage | default('init') }}"
+  tasks:
+  - name: check health scope
+    assert:
+      that:
+        - stage in ['setup','init','full']
+        - groups['k8s-master'] | difference(ansible_play_hosts_all) | length == 0
+        - groups['k8s-master'] | map('extract', hostvars, ['ansible_facts','hostname']) | select('equalto', FRIST_NODENAME) | list | length == 1
+        - stage != 'full' or groups['k8s'] | difference(ansible_play_hosts_all) | length == 0
+    run_once: true
+
+  - name: check packages, kernel, swap and containerd
+    shell: |
+      set -eo pipefail
+      for pkg in kubelet kubectl kubeadm; do
+        dpkg-query -W "$pkg" | grep -E '[[:space:]]1\.36\.'
+      done
+      test "$(dpkg-query -W kubelet kubeadm kubectl | cut -f2 | sort -u | wc -l)" -eq 1
+      containerd --version | grep -E ' v?2\.3\.'
+      nerdctl --version
+      systemctl is-active containerd
+      systemctl is-enabled kubelet
+      test -z "$(swapon --show=NAME --noheadings)"
+      for key in net.ipv4.ip_forward net.bridge.bridge-nf-call-iptables net.bridge.bridge-nf-call-ip6tables; do
+        test "$(sysctl -n "$key")" = 1 || { echo "Invalid $key"; exit 1; }
+      done
+      for service in containerd snapd; do
+        test ! -f "/run/systemd/system/$service.service.d/99-ansible-k8s-temporary-proxy.conf"
+      done
+      crictl --runtime-endpoint unix:///run/containerd/containerd.sock info | python3 -c '
+      import json,sys
+      d=json.load(sys.stdin)
+      if not any(c["type"]=="RuntimeReady" and c["status"] is True for c in d["status"]["conditions"]): sys.exit("CRI not ready")
+      print("CRI RuntimeReady")'
+      containerd config dump | grep -Ei 'SystemdCgroup[[:space:]]*=[[:space:]]*true'
+      if [[ -f /etc/kubernetes/kubelet.conf || "$REQUIRE_KUBELET" == yes ]]; then systemctl is-active kubelet; fi
+    args:
+      executable: /bin/bash
+    environment:
+      REQUIRE_KUBELET: "{{ (stage == 'full' or (stage == 'init' and ansible_facts['hostname'] == FRIST_NODENAME)) | ternary('yes','no') }}"
+    changed_when: false
+    register: node_check
+  - debug: msg="{{ node_check.stdout_lines }}"
+
+  - name: check images in CRI
+    shell: |
+      set -eo pipefail
+      version=$(kubeadm version -o short)
+      kubeadm config images list --kubernetes-version "$version" | while read -r img; do
+        if [[ "$IS_MASTER" != yes && ! "$img" =~ /(pause|kube-proxy): ]]; then continue; fi
+        crictl --runtime-endpoint unix:///run/containerd/containerd.sock inspecti "$img" >/dev/null || { echo "Missing $img"; exit 1; }
+      done
+    args:
+      executable: /bin/bash
+    environment:
+      IS_MASTER: "{{ (inventory_hostname in groups['k8s-master']) | ternary('yes','no') }}"
+    when: stage == 'setup'
+    changed_when: false
+
+  - name: check HA services and configuration
+    shell: |
+      set -e
+      systemctl is-active haproxy
+      systemctl is-active keepalived
+      haproxy -c -f /etc/haproxy/haproxy.cfg
+      keepalived -t -f /etc/keepalived/keepalived.conf
+    when: inventory_hostname in groups['k8s-master']
+    changed_when: false
+
+  - name: check VIP has exactly one owner
+    assert:
+      that:
+        - groups['k8s-master'] | map('extract', hostvars, ['ansible_facts','all_ipv4_addresses']) | flatten | select('equalto', FLOATIP) | list | length == 1
+    run_once: true
+
+  - name: check VIP listener from each node
+    wait_for:
+      host: "{{ FLOATIP }}"
+      port: 6449
+      timeout: 15
+    changed_when: false
+
+  - name: verify each external etcd endpoint with client TLS
+    command: >-
+      curl --silent --show-error --fail --max-time 8 --noproxy '*'
+      --cacert /etc/kubernetes/ca/ca.pem
+      --cert /etc/kubernetes/ca/kubernetes.pem
+      --key /etc/kubernetes/ca/kubernetes-key.pem
+      https://{{ item }}:2379/health
+    loop: "{{ ETCD_NODES }}"
+    register: endpoint
+    failed_when: endpoint.rc != 0 or not ((endpoint.stdout | from_json).health | bool)
+    when: inventory_hostname in groups['k8s-master']
+    changed_when: false
+
+  - name: validate first master config
+    command: kubeadm config validate --config=/opt/master.yml
+    when: ansible_facts['hostname'] == FRIST_NODENAME
+    changed_when: false
+
+  - name: verify Kubernetes API and control plane without CNI
+    command:
+      argv: [/usr/bin/python3, "-"]
+      stdin: "{{ lookup('file', 'files/k8s-health.py') }}"
+    environment:
+      EXPECTED_MASTERS: "{{ (groups['k8s-master'] | map('extract', hostvars, ['ansible_facts','hostname']) | join(' ')) if stage == 'full' else FRIST_NODENAME }}"
+      EXPECTED_NODES: "{{ (groups['k8s'] | map('extract', hostvars, ['ansible_facts','hostname']) | join(' ')) if stage == 'full' else FRIST_NODENAME }}"
+    changed_when: false
+    register: cluster_check
+    when: stage != 'setup' and ansible_facts['hostname'] == FRIST_NODENAME
+  - debug: msg="{{ cluster_check.stdout_lines }}"
+    when: stage != 'setup' and ansible_facts['hostname'] == FRIST_NODENAME
+  - debug:
+      msg: "Setup only. API and control plane require kubeadm init. Run health-check.yml again after init."
+    when: stage == 'setup'
+    run_once: true

@@ -1,0 +1,15 @@
+---
+- name: Join worker nodes to Kubernetes cluster
+  hosts: k8s-worker
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Join Kubernetes cluster
+      ansible.builtin.command: >
+        kubeadm join 192.168.20.19:6449 --token oucht0.c5bhumbdboa8e0cy \
+        --discovery-token-ca-cert-hash sha256:3ff71f59a750479520d6b9d670e5cad2a0659debaf3bb3ad59acc0f367b5d2d4
+        --cri-socket unix:///run/containerd/containerd.sock
+      args:
+        creates: /etc/kubernetes/kubelet.conf
+      no_log: true

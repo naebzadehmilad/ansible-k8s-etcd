@@ -1,0 +1,91 @@
+- hosts: k8s
+  remote_user: root
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - ../vars/vars.yml
+  environment: "{{ APT_ENV }}"
+  tasks:
+  - name: Install containerd
+    apt:
+      name: "containerd.io={{ CONTAINERD_VERSION }}"
+      state: latest
+      allow_change_held_packages: true
+      fail_on_autoremove: true
+      lock_timeout: 300
+    register: runtime_install
+  - name: hold containerd
+    command: apt-mark hold containerd.io
+    register: hold
+    changed_when: "'set on hold' in hold.stdout"
+  - name: find pause image
+    shell: |
+      set -eo pipefail
+      kubeadm config images list --kubernetes-version "$(kubeadm version -o short)" | grep '/pause:'
+    args:
+      executable: /bin/bash
+    changed_when: false
+    register: pause_image
+  - name: create containerd directory
+    file: path=/etc/containerd state=directory mode=0755
+  - name: configure containerd
+    copy:
+      dest: /etc/containerd/config.toml
+      backup: true
+      mode: '0644'
+      content: |
+        version = 3
+        [plugins."io.containerd.cri.v1.images".pinned_images]
+          sandbox = "{{ pause_image.stdout }}"
+        [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc]
+          runtime_type = "io.containerd.runc.v2"
+        [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc.options]
+          SystemdCgroup = true
+    register: config
+  - name: start containerd
+    systemd:
+      name: containerd
+      enabled: true
+      state: "{{ 'restarted' if config.changed or runtime_install.changed else 'started' }}"
+  - name: enable kubelet
+    systemd: name=kubelet enabled=yes
+  - name: check CRI
+    command: crictl --runtime-endpoint unix:///run/containerd/containerd.sock version
+    register: cri
+    until: cri.rc == 0
+    retries: 10
+    delay: 3
+    changed_when: false
+  - name: Check if nerdctl is installed
+    shell: command -v nerdctl
+    changed_when: false
+    failed_when: false
+    register: nerdctl_installed
+  - name: Install nerdctl if not installed
+    shell: |
+      set -eo pipefail
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      cd "$tmp"
+      file=nerdctl-{{ NERDCTL_VERSION }}-linux-amd64.tar.gz
+      url=https://github.com/containerd/nerdctl/releases/download/v{{ NERDCTL_VERSION }}
+      curl -fsSL --retry 3 "$url/$file" -o "$file"
+      curl -fsSL --retry 3 "$url/SHA256SUMS" | awk -v file="$file" '$2==file || $2=="*"file {print $1"  "file}' | sha256sum -c -
+      tar -xzf "$file"
+      install -m 0755 nerdctl /usr/local/bin/nerdctl
+    args:
+      executable: /bin/bash
+    when: nerdctl_installed.rc != 0
+  - name: check helm
+    shell: command -v helm || test -x /snap/bin/helm
+    register: helm
+    changed_when: false
+    failed_when: false
+    when: ansible_facts['hostname'] == FRIST_NODENAME and INSTALL_HELM
+  - name: install helm
+    command:
+      argv: [/usr/bin/python3, "-", snapd, snap, install, helm, --classic]
+      stdin: "{{ lookup('file', '../files/proxy-run.py') }}"
+    environment:
+      USE_PROXY: "{{ (USE_PROXY | bool) | ternary('true','false') }}"
+    when: ansible_facts['hostname'] == FRIST_NODENAME and INSTALL_HELM and helm.rc != 0

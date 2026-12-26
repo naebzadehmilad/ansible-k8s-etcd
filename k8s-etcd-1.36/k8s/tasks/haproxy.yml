@@ -1,0 +1,43 @@
+- hosts: k8s-master
+  remote_user: root
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - ../vars/vars.yml
+  tasks:
+  - name: install haproxy and keepalived
+    apt:
+      name: [haproxy, keepalived, psmisc]
+      state: present
+    environment: "{{ APT_ENV }}"
+  - name: copy haproxy.cfg
+    template:
+      src: ../template/haproxy.j2
+      dest: /etc/haproxy/haproxy.cfg
+      mode: '0644'
+      validate: /usr/sbin/haproxy -c -f %s
+      backup: true
+    register: haproxy
+  - name: restart-haproxy
+    systemd:
+      name: haproxy
+      state: "{{ 'restarted' if haproxy.changed else 'started' }}"
+      enabled: true
+  - name: copy keepalived
+    template:
+      src: ../template/keepalived.j2
+      dest: /etc/keepalived/keepalived.conf
+      mode: '0600'
+      validate: /usr/sbin/keepalived -t -f %s
+      backup: true
+    register: keepalived
+  - name: restart keepalived
+    systemd:
+      name: keepalived
+      state: "{{ 'restarted' if keepalived.changed else 'started' }}"
+      enabled: true
+  - name: check floating IP listener
+    wait_for:
+      host: "{{ FLOATIP }}"
+      port: 6449
+      timeout: 45

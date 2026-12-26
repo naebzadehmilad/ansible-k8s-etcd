@@ -1,0 +1,10 @@
+- hosts: k8s
+  remote_user: root
+  vars_files:
+    - ../vars/vars.yml
+  tasks:
+  - name: copy hostnames
+    lineinfile:
+      path: /etc/hosts
+      line: "{{ CONTAINER_REGISTRY }}"
+    when: CONTAINER_REGISTRY is defined

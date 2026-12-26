@@ -1,0 +1,60 @@
+---
+- name: Fix Kubernetes node hostnames
+  hosts: k8s
+  become: yes
+  gather_facts: yes
+  serial: 1
+
+  pre_tasks:
+    - name: Validate target IP exists on this server
+      ansible.builtin.assert:
+        that:
+          - ansible_host in ansible_all_ipv4_addresses
+        fail_msg: >-
+          IP MISMATCH!
+          Inventory IP={{ ansible_host }},
+          Server IPs={{ ansible_all_ipv4_addresses }}.
+          No changes will be made.
+        success_msg: "IP verified: {{ ansible_host }}"
+
+    - name: Show current and expected hostname
+      ansible.builtin.debug:
+        msg:
+          - "IP              : {{ ansible_host }}"
+          - "Current hostname: {{ ansible_hostname }}"
+          - "Expected hostname: {{ inventory_hostname }}"
+
+  tasks:
+    - name: Set system hostname
+      ansible.builtin.hostname:
+        name: "{{ inventory_hostname }}"
+        use: systemd
+
+    - name: Fix /etc/hosts localhost hostname entry
+      ansible.builtin.lineinfile:
+        path: /etc/hosts
+        regexp: '^127\.0\.1\.1\s+'
+        line: "127.0.1.1 {{ inventory_hostname }}"
+        state: present
+        create: yes
+        backup: yes
+
+    - name: Verify new hostname
+      ansible.builtin.command: hostname
+      register: hostname_result
+      changed_when: false
+
+    - name: Show final result
+      ansible.builtin.debug:
+        msg:
+          - "IP       : {{ ansible_host }}"
+          - "Hostname : {{ hostname_result.stdout }}"
+          - "Expected : {{ inventory_hostname }}"
+          - "Status   : {{ 'OK' if hostname_result.stdout == inventory_hostname else 'FAILED' }}"
+
+    - name: Validate final hostname
+      ansible.builtin.assert:
+        that:
+          - hostname_result.stdout == inventory_hostname
+        success_msg: "Hostname successfully configured."
+        fail_msg: "Hostname configuration failed!"

@@ -1,0 +1,18 @@
+# Optional Docker-only play, outside the containerd playbook.
+- hosts: k8s
+  remote_user: root
+  vars_files:
+    - ../vars/vars.yml
+  tasks:
+  - name: /etc/docker/daemon.json
+    template:
+      src: ../template/daemon.j2
+      dest: /etc/docker/daemon.json
+      mode: '0644'
+      backup: true
+      validate: /usr/bin/dockerd --validate --config-file=%s
+    register: daemon
+    when: ENABLE_DOCKER | default(false) | bool
+  - name: restart docker
+    systemd: name=docker daemon_reload=yes enabled=yes state=restarted
+    when: daemon.changed

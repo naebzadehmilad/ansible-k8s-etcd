@@ -1,0 +1,2 @@
+# Prepare first master only. Run /opt/run.sh manually after verification.
+- import_playbook: master.yml

@@ -1,0 +1,43 @@
+- name: fetch certificate from first etcd node
+  hosts: etcd
+  remote_user: root
+  become: yes
+  gather_facts: no
+
+  vars_files:
+    - ../etcd-vars/etcd-vars.yml
+
+  tasks:
+    - name: Fetch ca.pem from first node to Ansible Controller
+      ansible.builtin.fetch:
+        src: "/tmp/{{ PATH_KEYS }}/ca.pem"
+        dest: "/tmp/{{ PATH_KEYS }}/"
+        flat: yes
+      when: inventory_hostname_short == FRIST_NODENAME
+
+
+- name: CA certificate to all etcd nodes
+  hosts: etcd
+  remote_user: root
+  become: yes
+  gather_facts: no
+
+  vars_files:
+    - ../etcd-vars/etcd-vars.yml
+
+  tasks:
+    - name:  /etc/etcd exists
+      ansible.builtin.file:
+        path: /etc/etcd
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: copy ca.pem to all etcd nodes
+      ansible.builtin.copy:
+        src: "/tmp/{{ PATH_KEYS }}/ca.pem"
+        dest: /etc/etcd/ca.pem
+        owner: root
+        group: root
+        mode: "0644"

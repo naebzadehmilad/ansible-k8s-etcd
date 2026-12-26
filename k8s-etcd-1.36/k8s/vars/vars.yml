@@ -1,0 +1,32 @@
+FLOATIP: 192.168.20.19
+INTERFACE: "{{ ansible_facts['default_ipv4']['interface'] }}"
+FRIST_NODENAME: live-alp-k8sm-1
+DNS_SERVER: 8.8.8.8
+ETCD_NODES:
+  - "192.168.20.7"
+  - "192.168.20.8"
+  - "192.168.20.9"
+  - "192.168.20.10"
+  - "192.168.20.11"
+DIST_RELEASE: noble stable
+REPO_URL: https://pkgs.k8s.io/core:/stable:/v1.36/deb/ /
+GPG_KEY_K8S: https://pkgs.k8s.io/core:/stable:/v1.36/deb/Release.key
+VERSION: "1.36.*"
+CONTAINERD_VERSION: "2.3.*"
+POD_SUBNET: "10.125.0.0/16"
+SERVICE_SUBNET: "10.96.0.0/12"
+VRID: 69
+USE_PROXY: true
+http_proxy: "http://0.0.0.0:8118"
+https_proxy: "http://0.0.0.0:8118"
+no_proxy: "localhost,127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,.svc,.cluster.local"
+PROXY_ENV:
+  http_proxy: "{{ http_proxy }}"
+  https_proxy: "{{ https_proxy }}"
+  HTTP_PROXY: "{{ http_proxy }}"
+  HTTPS_PROXY: "{{ https_proxy }}"
+  no_proxy: "{{ no_proxy }}"
+  NO_PROXY: "{{ no_proxy }}"
+APT_ENV: "{{ PROXY_ENV if (USE_PROXY | bool) else {} }}"
+NERDCTL_VERSION: "2.4.2"
+INSTALL_HELM: true

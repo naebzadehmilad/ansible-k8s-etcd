@@ -1,0 +1,28 @@
+- hosts: k8s
+  remote_user: root
+  any_errors_fatal: true
+  vars_files:
+    - ../vars/vars.yml
+  tasks:
+  - name: pull-config-k8s
+    command:
+      argv:
+        - /usr/bin/python3
+        - "-"
+        - containerd
+        - /bin/bash
+        - -c
+        - |
+          set -eo pipefail
+          version=$(kubeadm version -o short)
+          socket=unix:///run/containerd/containerd.sock
+          if [[ "$IS_MASTER" == yes ]]; then
+            kubeadm config images pull --kubernetes-version "$version" --cri-socket "$socket"
+          else
+            images=$(kubeadm config images list --kubernetes-version "$version" | grep -E '/(pause|kube-proxy):')
+            for image in $images; do crictl --runtime-endpoint "$socket" pull "$image"; done
+          fi
+      stdin: "{{ lookup('file', '../files/proxy-run.py') }}"
+    environment: "{{ APT_ENV | combine({'USE_PROXY': (USE_PROXY | bool) | ternary('true','false'), 'IS_MASTER': (inventory_hostname in groups['k8s-master']) | ternary('yes','no')}) }}"
+    register: images
+  - debug: msg="{{ images.stdout_lines }}"

@@ -1,0 +1,8 @@
+cfssl gencert \
+-ca=/tmp/{{PATH_KEYS}}/ca.pem \
+-ca-key=/tmp/{{PATH_KEYS}}/ca-key.pem \
+-config=/tmp/{{PATH_KEYS}}/ca-config.json \
+-hostname={% for server in groups['etcd'] %}{{hostvars[server]['ansible_facts']['default_ipv4']['address']}},{% endfor %}{{TRUST_IPS}},127.0.0.1,kubernetes.default,{% for server in groups['etcd'] %}{{hostvars[server]['ansible_facts']['hostname']}}{% if not loop.last %},{% endif %}{% endfor %} \
+-profile=kubernetes \
+/tmp/{{PATH_KEYS}}/ca-csr.json | \
+cfssljson -bare /tmp/{{PATH_KEYS}}/kubernetes

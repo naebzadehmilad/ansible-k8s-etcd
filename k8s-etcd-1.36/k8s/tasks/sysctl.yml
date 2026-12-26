@@ -1,0 +1,38 @@
+- hosts: k8s
+  remote_user: root
+  any_errors_fatal: true
+  tasks:
+  - name: kernel modules are loaded on boot
+    copy:
+      dest: /etc/modules-load.d/k8s.conf
+      content: "overlay\nbr_netfilter\n"
+      mode: '0644'
+  - name: kernel modules
+    shell: |
+      set -e
+      modprobe overlay
+      modprobe br_netfilter
+    changed_when: false
+  - name: set sysctl parameters
+    copy:
+      dest: /etc/sysctl.d/99-kubernetes.conf
+      mode: '0644'
+      content: |
+        net.ipv4.ip_forward = 1
+        net.bridge.bridge-nf-call-iptables = 1
+        net.bridge.bridge-nf-call-ip6tables = 1
+        net.ipv4.ip_local_port_range = 1024 65000
+        net.core.somaxconn = 65000
+        vm.swappiness = 10
+        vm.vfs_cache_pressure = 10
+  - name: apply sysctl
+    command: sysctl -p /etc/sysctl.d/99-kubernetes.conf
+    changed_when: false
+  - name: disable swap
+    command: swapoff -a
+    when: ansible_facts['swaptotal_mb'] > 0
+  - name: Disable SWAP in fstab
+    replace:
+      path: /etc/fstab
+      regexp: '^(\s*[^#\s]+\s+\S+\s+swap\s+.*)$'
+      replace: '# \1'

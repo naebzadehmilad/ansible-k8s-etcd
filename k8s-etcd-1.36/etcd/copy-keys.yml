@@ -1,0 +1,36 @@
+---
+- hosts: etcd
+  remote_user: naebzadeh
+  become: true
+  become_user: root
+  gather_facts: false
+  strategy: free
+
+  vars:
+    SSH_PUBLIC_KEY: "{{ lookup('env', 'HOME') }}/.ssh/id_ed25519.pub"
+
+  tasks:
+  - name: create root ssh directory
+    file:
+      path: /root/.ssh
+      state: directory
+      owner: root
+      group: root
+      mode: '0700'
+
+  - name: copy SSH public key to root
+    lineinfile:
+      path: /root/.ssh/authorized_keys
+      line: "{{ lookup('file', SSH_PUBLIC_KEY) | trim }}"
+      create: true
+      owner: root
+      group: root
+      mode: '0600'
+
+  - name: verify authorized_keys
+    command: ssh-keygen -lf /root/.ssh/authorized_keys
+    register: ssh_keys
+    changed_when: false
+
+  - debug:
+      msg: "{{ ssh_keys.stdout_lines }}"

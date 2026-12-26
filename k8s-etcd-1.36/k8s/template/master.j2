@@ -1,0 +1,30 @@
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: InitConfiguration
+localAPIEndpoint:
+  advertiseAddress: "{{ ansible_facts['default_ipv4']['address'] }}"
+  bindPort: 6443
+nodeRegistration:
+  criSocket: unix:///run/containerd/containerd.sock
+---
+apiVersion: kubeadm.k8s.io/v1beta4
+kind: ClusterConfiguration
+kubernetesVersion: "{{ kubeadm_version.stdout }}"
+controlPlaneEndpoint: "{{ FLOATIP }}:6449"
+etcd:
+  external:
+    endpoints:
+{% for node in ETCD_NODES %}
+      - "https://{{ node }}:2379"
+{% endfor %}
+    caFile: /etc/kubernetes/ca/ca.pem
+    certFile: /etc/kubernetes/ca/kubernetes.pem
+    keyFile: /etc/kubernetes/ca/kubernetes-key.pem
+networking:
+  podSubnet: "{{ POD_SUBNET }}"
+apiServer:
+  certSANs:
+    - "{{ FLOATIP }}"
+---
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+cgroupDriver: systemd

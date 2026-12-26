@@ -1,0 +1,56 @@
+- name: Fetch etcd certificates from first node
+  hosts: etcd
+  remote_user: root
+  become: yes
+  gather_facts: no
+  vars_files:
+    - ../etcd-vars/etcd-vars.yml
+
+  tasks:
+    - name: Fetch kubernetes.pem
+      ansible.builtin.fetch:
+        src: "/tmp/{{ PATH_KEYS }}/kubernetes.pem"
+        dest: "/tmp/{{ PATH_KEYS }}/"
+        flat: yes
+      when: inventory_hostname_short == FRIST_NODENAME
+
+    - name: Fetch kubernetes-key.pem
+      ansible.builtin.fetch:
+        src: "/tmp/{{ PATH_KEYS }}/kubernetes-key.pem"
+        dest: "/tmp/{{ PATH_KEYS }}/"
+        flat: yes
+      when: inventory_hostname_short == FRIST_NODENAME
+
+
+- name: Distribute etcd certificates to all nodes
+  hosts: etcd
+  remote_user: root
+  become: yes
+  gather_facts: no
+  vars_files:
+    - ../etcd-vars/etcd-vars.yml
+
+  tasks:
+    - name: Ensure /etc/etcd exists
+      ansible.builtin.file:
+        path: /etc/etcd
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy kubernetes.pem
+      ansible.builtin.copy:
+        src: "/tmp/{{ PATH_KEYS }}/kubernetes.pem"
+        dest: /etc/etcd/kubernetes.pem
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Copy kubernetes-key.pem
+      ansible.builtin.copy:
+        src: "/tmp/{{ PATH_KEYS }}/kubernetes-key.pem"
+        dest: /etc/etcd/kubernetes-key.pem
+        owner: root
+        group: root
+        mode: "0600"
